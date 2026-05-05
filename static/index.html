@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG 问答系统</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#282828">
+<link rel="icon" href="/icon.svg">
+<style id="themeStyle">
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; height: 100vh; display: flex;
+  background: var(--bg); color: var(--text); }
+.sidebar { width: 260px; background: var(--side-bg); padding: 1rem; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.8rem; overflow-y: auto; }
+.sidebar h2 { font-size: 1rem; color: var(--accent); margin: 0.3rem 0; }
+.stat { background: var(--card-bg); padding: 0.7rem; border-radius: 0.6rem; font-size: 0.85rem; }
+.stat span { color: var(--accent); font-weight: bold; }
+.upload-area, .url-area { border: 1.5px dashed var(--border); border-radius: 0.6rem; padding: 0.7rem; text-align: center; cursor: pointer; font-size: 0.8rem; color: var(--muted); transition: 0.2s; }
+.upload-area:hover, .url-area:hover { border-color: var(--accent); color: var(--text); }
+.upload-area input { display: none; }
+.url-area input { width: 100%; padding: 0.4rem; margin-top: 0.3rem; border-radius: 0.4rem; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); font-size: 0.8rem; outline: none; }
+.url-area button { margin-top: 0.4rem; padding: 0.3rem 0.8rem; font-size: 0.8rem; }
+.btn-row { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.btn-sm { padding: 0.4rem 0.8rem; font-size: 0.8rem; border-radius: 0.5rem; border: none; cursor: pointer; }
+.btn-sm.danger { background: var(--danger); color: var(--danger-text); }
+.btn-sm.accent { background: var(--btn-accent); color: var(--btn-accent-text); }
+.theme-dots { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.theme-dot { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; transition: 0.2s; flex-shrink: 0; }
+.theme-dot.active { border-color: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.main { flex: 1; display: flex; flex-direction: column; max-width: calc(100vw - 260px); }
+.chat-area { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: 0.8rem; }
+.msg { max-width: 82%; padding: 0.7rem 0.9rem; border-radius: 0.9rem; line-height: 1.5; font-size: 0.9rem; white-space: pre-wrap; word-break: break-word; }
+.msg.user { align-self: flex-end; background: var(--msg-user); color: var(--msg-user-text); }
+.msg.assistant { align-self: flex-start; background: var(--msg-assist); color: var(--msg-assist-text); }
+.loading { color: var(--muted); font-size: 0.8rem; align-self: flex-start; }
+.input-bar { padding: 0.8rem 1rem; border-top: 1px solid var(--border); display: flex; gap: 0.6rem; align-items: center; }
+.input-bar input { flex: 1; padding: 0.6rem 0.8rem; border-radius: 1.2rem; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); font-size: 0.9rem; outline: none; }
+.input-bar input:focus { border-color: var(--accent); }
+.input-bar button { background: var(--send-btn); color: var(--send-btn-text); border: none; padding: 0.6rem 1.2rem; border-radius: 1.2rem; cursor: pointer; font-size: 0.9rem; transition: 0.15s; }
+.input-bar button:hover { opacity: 0.85; }
+.mic-btn { width: 38px; height: 38px; border-radius: 50%; font-size: 1.2rem; display: flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid var(--border); background: var(--input-bg); transition: 0.2s; }
+.mic-btn.listening { background: #e04040; border-color: #ff6060; animation: pulse 1s infinite; }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 4px #ff4040; } 50% { box-shadow: 0 0 16px #ff4040; } }
+</style>
+</head>
+<body>
+<div class="sidebar">
+  <h2>📚 知识库</h2>
+  <div class="stat">片段: <span id="chunkCount">-</span></div>
+  <div class="upload-area" id="uploadBtn">📁 上传文档 (md/txt/pdf)<input type="file" id="fileInput" accept=".md,.txt,.py,.js,.html,.css,.pdf"></div>
+  <div class="url-area">🔗 导入网页<input type="text" id="urlInput" placeholder="粘贴网址..."><button onclick="importUrl()">导入</button></div>
+  <div class="btn-row">
+    <button class="btn-sm accent" onclick="newChat()">💬 新对话</button>
+    <button class="btn-sm danger" onclick="clearHistory()">🗑 清记录</button>
+  </div>
+  <h2>🛠 工具</h2>
+  <div class="upload-area" id="convertBtn" style="font-size:0.8rem;">📄 docx/html→文本<input type="file" id="convertInput" accept=".docx,.html,.htm"></div>
+  <div style="display:flex;gap:0.3rem;">
+    <input type="text" id="mergeInput" placeholder="文件1.txt,file2.txt 逗号分隔" style="flex:1;font-size:0.75rem;padding:0.3rem;border-radius:0.3rem;border:1px solid #3a3a5a;background:#12122a;color:#e0e0e0;outline:none;">
+    <button class="btn-sm accent" onclick="mergeDocs()" style="flex-shrink:0;">合并</button>
+  </div>
+  <button class="btn-sm accent" onclick="organizeDocs()">📋 文档列表</button>
+  <div id="toolResult" style="font-size:0.75rem;color:#888;max-height:120px;overflow-y:auto;"></div>
+  <h2>🎨 主题</h2>
+  <div class="theme-dots">
+    <div class="theme-dot active" data-theme="warm" style="background:#d79921" onclick="setTheme('warm')" title="柔暖·Gruvbox"></div>
+    <div class="theme-dot" data-theme="gray" style="background:#81a1c1" onclick="setTheme('gray')" title="清灰·Nord"></div>
+    <div class="theme-dot" data-theme="green" style="background:#a7c080" onclick="setTheme('green')" title="墨绿·Everforest"></div>
+    <div class="theme-dot" data-theme="dawn" style="background:#fdf6e3" onclick="setTheme('dawn')" title="素白·Solarized"></div>
+    <div class="theme-dot" data-theme="night" style="background:#7aa2f7" onclick="setTheme('night')" title="深夜·Tokyo Night"></div>
+  </div>
+  <div style="font-size:0.7rem;color:var(--muted);margin-top:auto;">语音输入需 Chrome/Edge</div>
+</div>
+<div class="main">
+  <div class="chat-area" id="chatArea"><div class="msg assistant">你好！上传文档或导入网页后，即可提问。</div></div>
+  <div class="input-bar">
+    <input id="queryInput" placeholder="输入问题..." onkeydown="if(event.key==='Enter')send()">
+    <div class="mic-btn" id="micBtn" onclick="toggleMic()" title="语音输入">🎤</div>
+    <button onclick="send()">发送</button>
+  </div>
+</div>
+<script>
+// ---- voice ----
+let listening = false, recognition = null;
+function toggleMic() {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    alert('你的浏览器不支持语音输入，请用 Chrome 或 Edge'); return;
+  }
+  if (!recognition) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognition = new SR(); recognition.lang = 'zh-CN'; recognition.interimResults = false; recognition.continuous = false;
+    recognition.onresult = e => { document.getElementById('queryInput').value = e.results[0][0].transcript; send(); stopMic(); };
+    recognition.onerror = () => stopMic();
+    recognition.onend = () => stopMic();
+  }
+  listening ? stopMic() : startMic();
+}
+function startMic() { listening = true; document.getElementById('micBtn').classList.add('listening'); recognition.start(); }
+function stopMic() { listening = false; document.getElementById('micBtn').classList.remove('listening'); try{recognition.stop();}catch(e){} }
+
+// ---- api helpers ----
+async function api(url, data) {
+  const opt = { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data||{}) };
+  if (!data) { opt.method = 'GET'; delete opt.body; }
+  return fetch(url, opt);
+}
+
+// ---- stats ----
+async function refreshStats() {
+  const r = await fetch('/api/stats'); const d = await r.json();
+  document.getElementById('chunkCount').textContent = d.total_chunks;
+}
+
+// ---- chat ----
+function addMsg(role, text) {
+  const el = document.createElement('div'); el.className = 'msg ' + role; el.textContent = text;
+  document.getElementById('chatArea').appendChild(el);
+  document.getElementById('chatArea').scrollTop = document.getElementById('chatArea').scrollHeight;
+}
+async function send() {
+  const inp = document.getElementById('queryInput'); const q = inp.value.trim(); if (!q) return;
+  inp.value = ''; addMsg('user', q);
+  const ld = document.createElement('div'); ld.className = 'loading'; ld.textContent = '思考中...';
+  document.getElementById('chatArea').appendChild(ld);
+  const resp = await api('/api/chat', {query: q});
+  ld.remove();
+  const msgDiv = document.createElement('div'); msgDiv.className = 'msg assistant';
+  document.getElementById('chatArea').appendChild(msgDiv);
+  const reader = resp.body.getReader(), dec = new TextDecoder();
+  while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    msgDiv.textContent += dec.decode(value, {stream: true});
+    document.getElementById('chatArea').scrollTop = document.getElementById('chatArea').scrollHeight;
+  }
+}
+
+// ---- history ----
+async function loadHistory() {
+  const r = await fetch('/api/history'); const d = await r.json();
+  const area = document.getElementById('chatArea'); area.innerHTML = '';
+  if (!d.history.length) { area.innerHTML = '<div class="msg assistant">你好！上传文档或导入网页后，即可提问。</div>'; return; }
+  for (const h of d.history) addMsg(h.role === 'user' ? 'user' : 'assistant', h.content);
+}
+async function clearHistory() { await api('/api/chat/reset'); document.getElementById('chatArea').innerHTML = '<div class="msg assistant">对话已清空。</div>'; }
+async function newChat() { await api('/api/chat/reset'); document.getElementById('chatArea').innerHTML = '<div class="msg assistant">开始新对话。</div>'; }
+
+// ---- upload ----
+document.getElementById('uploadBtn').onclick = () => document.getElementById('fileInput').click();
+document.getElementById('fileInput').onchange = async () => {
+  const f = document.getElementById('fileInput').files[0]; if (!f) return;
+  const form = new FormData(); form.append('file', f);
+  const r = await fetch('/api/upload', {method:'POST', body:form}); const d = await r.json();
+  addMsg('assistant', `✅ ${f.filename} 已入库 (${d.chunks} 个片段)`);
+  refreshStats();
+};
+
+// ---- import url ----
+async function importUrl() {
+  const url = document.getElementById('urlInput').value.trim(); if (!url) return;
+  addMsg('assistant', `⏳ 正在导入 ${url} ...`);
+  const r = await fetch('/api/import-url', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url})});
+  const d = await r.json();
+  if (d.ok) { addMsg('assistant', `✅ 网页已入库: ${d.source} (${d.chunks} 个片段)`); refreshStats(); }
+  else { addMsg('assistant', `❌ 导入失败: ${d.error}`); }
+  document.getElementById('urlInput').value = '';
+}
+
+// ---- tools ----
+document.getElementById('convertBtn').onclick = () => document.getElementById('convertInput').click();
+document.getElementById('convertInput').onchange = async () => {
+  const f = document.getElementById('convertInput').files[0]; if (!f) return;
+  const form = new FormData(); form.append('file', f);
+  const r = await fetch('/api/tools/convert', {method:'POST', body:form}); const d = await r.json();
+  if (d.ok) showToolResult(`✅ 已转换: ${d.output} (${d.chunks} 片段)`);
+  else showToolResult(`❌ ${d.error}`);
+  refreshStats();
+};
+async function mergeDocs() {
+  const files = document.getElementById('mergeInput').value.split(',').map(s=>s.trim()).filter(Boolean);
+  if (!files.length) return;
+  const r = await fetch('/api/tools/merge', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({files})});
+  const d = await r.json();
+  if (d.ok) showToolResult(`✅ 已合并: ${d.output} (${d.chunks} 片段)`);
+  else showToolResult(`❌ ${d.error}`);
+  refreshStats();
+}
+async function organizeDocs() {
+  const r = await fetch('/api/tools/organize'); const d = await r.json();
+  if (!d.files.length) { showToolResult('暂无文档'); return; }
+  showToolResult(d.files.map(f=>`${f.name} (${f.size_kb}KB)`).join('\n'));
+}
+function showToolResult(text) { document.getElementById('toolResult').textContent = text; }
+
+// ---- themes ----
+const themes = {
+  warm:  {bg:'#282828',side:'#1d2021',border:'#3c3836',text:'#ebdbb2',muted:'#a89984',accent:'#d79921',card:'#32302f',input:'#1d2021',msgUser:'#458588',msgUserText:'#ebdbb2',msgAssist:'#3c3836',msgAssistText:'#ebdbb2',send:'#d79921',sendText:'#282828',danger:'#cc241d',dangerText:'#fbf1c7',btnAccent:'#504945',btnAccentText:'#ebdbb2'},
+  gray:   {bg:'#2e3440',side:'#3b4252',border:'#4c566a',text:'#eceff4',muted:'#81a1c1',accent:'#88c0d0',card:'#434c5e',input:'#2e3440',msgUser:'#5e81ac',msgUserText:'#eceff4',msgAssist:'#4c566a',msgAssistText:'#e5e9f0',send:'#81a1c1',sendText:'#2e3440',danger:'#bf616a',dangerText:'#eceff4',btnAccent:'#4c566a',btnAccentText:'#e5e9f0'},
+  green:  {bg:'#2d353b',side:'#232a2e',border:'#3d484d',text:'#d3c6aa',muted:'#859289',accent:'#a7c080',card:'#343f44',input:'#232a2e',msgUser:'#7fbbb3',msgUserText:'#2d353b',msgAssist:'#3d484d',msgAssistText:'#d3c6aa',send:'#83c092',sendText:'#2d353b',danger:'#e67e80',dangerText:'#2d353b',btnAccent:'#475258',btnAccentText:'#d3c6aa'},
+  dawn:   {bg:'#fdf6e3',side:'#eee8d5',border:'#d5cec0',text:'#586e75',muted:'#93a1a1',accent:'#268bd2',card:'#fdf6e3',input:'#eee8d5',msgUser:'#268bd2',msgUserText:'#fdf6e3',msgAssist:'#eee8d5',msgAssistText:'#586e75',send:'#2aa198',sendText:'#fdf6e3',danger:'#dc322f',dangerText:'#fdf6e3',btnAccent:'#d5cec0',btnAccentText:'#586e75'},
+  night:  {bg:'#1a1b26',side:'#16161e',border:'#2f3340',text:'#c0caf5',muted:'#565f89',accent:'#7aa2f7',card:'#24283b',input:'#1a1b26',msgUser:'#7aa2f7',msgUserText:'#1a1b26',msgAssist:'#292e42',msgAssistText:'#c0caf5',send:'#9ece6a',sendText:'#1a1b26',danger:'#f7768e',dangerText:'#1a1b26',btnAccent:'#3b4261',btnAccentText:'#c0caf5'},
+};
+function applyTheme(name) {
+  const t = themes[name];
+  if (!t) return;
+  for (const [k, v] of Object.entries(t)) document.documentElement.style.setProperty('--'+k, v);
+  document.querySelectorAll('.theme-dot').forEach(d => d.classList.toggle('active', d.getAttribute('data-theme') === name));
+  localStorage.setItem('theme', name);
+}
+function setTheme(name) { applyTheme(name); }
+applyTheme(localStorage.getItem('theme') || 'warm');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+
+refreshStats(); loadHistory();
+</script>
+</body>
+</html>

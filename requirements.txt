@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+langchain
+langchain-text-splitters
+chromadb
+openai
+python-multipart
+pymupdf
+requests
+beautifulsoup4

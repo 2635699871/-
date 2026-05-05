@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+knowledge_base.json
+chat_history.json
+chroma_db/
+.vscode/
