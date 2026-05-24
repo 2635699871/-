@@ -1,7 +1,11 @@
 venv/
 __pycache__/
 *.pyc
-knowledge_base.json
-chat_history.json
 chroma_db/
 .vscode/
+# 用户配置（含本地路径/密钥）
+config.json
+# 知识库数据（用户私有文档索引）
+kb/
+# 用户文档目录
+docs/
