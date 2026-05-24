@@ -1,11 +1,17 @@
-# 知源助手
+# 知源助手 · API版
 
-把你的文档丢进去，用自然语言提问，AI 自动检索并回答。**全部本地运行，免费。**
+基于 DeepSeek API 的云端版，响应更快。如果你需要完全离线运行，请切换到 [master 分支](https://github.com/yourname/知源助手/tree/master)。
+
+## 快速开始
+
+1. 复制 `config.example.json` 为 `config.json`
+2. 填入你的 [DeepSeek API Key](https://platform.deepseek.com)
+3. 双击 `2_start.bat` 启动
 
 ## 技术架构
 
 ```
-文档入库 → 切片 → BM25 检索 → Ollama 推理 → SSE 流式输出
+文档入库 → 切片 → BM25 检索 → DeepSeek API 推理 → SSE 流式输出
 ```
 
 - **后端**：FastAPI + Python

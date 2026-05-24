@@ -18,7 +18,7 @@ def main():
     time.sleep(2)
 
     webview.create_window(
-        "知源助手",
+        "知源助手 · API版",
         "http://127.0.0.1:8000",
         width=1100,
         height=750,

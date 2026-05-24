@@ -1,15 +1,15 @@
 {
-  "provider": "ollama",
-  "api_key": "ollama",
-  "base_url": "http://localhost:11434/v1",
-  "model": "qwen2.5:1.5b",
+  "provider": "deepseek",
+  "api_key": "sk-你的DeepSeek-API-Key",
+  "base_url": "https://api.deepseek.com/v1",
+  "model": "deepseek-chat",
   "daily_digest": {
     "enabled": false,
     "schedule_hour": 8,
     "topics": ["大模型", "Python", "AI安全"],
     "sources": {
       "github_trending": true,
-      "zhihu_hot": true,
+      "baidu_hot": true,
       "rss": []
     },
     "email": {
