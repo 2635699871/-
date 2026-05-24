@@ -8,13 +8,40 @@ import re
 import requests
 from bs4 import BeautifulSoup
 import urllib.parse
+from apscheduler.schedulers.background import BackgroundScheduler
+import daily_digest
+import format_assistant
+import lit_search
 
-app = FastAPI(title="RAG 问答系统")
+app = FastAPI(title="知源助手")
+scheduler = BackgroundScheduler()
 
 BASE = os.path.dirname(__file__)
-DATA = os.path.join(BASE, "knowledge_base.json")
+KB_DIR = os.path.join(BASE, "kb")
 CONF = os.path.join(BASE, "config.json")
-CHAT = os.path.join(BASE, "chat_history.json")
+os.makedirs(KB_DIR, exist_ok=True)
+
+
+def _active_kb():
+    """Get active knowledge base name."""
+    p = os.path.join(KB_DIR, "_active.txt")
+    if os.path.exists(p):
+        with open(p) as f:
+            return f.read().strip()
+    return "default"
+
+
+def _set_active(name):
+    with open(os.path.join(KB_DIR, "_active.txt"), "w") as f:
+        f.write(name)
+
+
+def _kb_path(name=None):
+    return os.path.join(KB_DIR, f"{name or _active_kb()}.json")
+
+
+def _chat_path():
+    return os.path.join(KB_DIR, f"{_active_kb()}_chat.json")
 
 
 # ---- config ----
@@ -35,29 +62,31 @@ def get_model():
 
 
 # ---- knowledge base ----
-def load_kb():
-    if os.path.exists(DATA):
-        with open(DATA, "r", encoding="utf-8") as f:
+def load_kb(name=None):
+    p = _kb_path(name)
+    if os.path.exists(p):
+        with open(p, "r", encoding="utf-8") as f:
             return json.load(f)
     return []
 
 
-def save_kb(r):
-    with open(DATA, "w", encoding="utf-8") as f:
+def save_kb(r, name=None):
+    with open(_kb_path(name), "w", encoding="utf-8") as f:
         json.dump(r, f, ensure_ascii=False, indent=2)
 
 
 # ---- chat history ----
 def load_history():
-    if os.path.exists(CHAT):
-        with open(CHAT, "r", encoding="utf-8") as f:
+    p = _chat_path()
+    if os.path.exists(p):
+        with open(p, "r", encoding="utf-8") as f:
             return json.load(f)
     return []
 
 
 def save_history(h):
-    h = h[-200:]  # keep last 200 messages
-    with open(CHAT, "w", encoding="utf-8") as f:
+    h = h[-200:]
+    with open(_chat_path(), "w", encoding="utf-8") as f:
         json.dump(h, f, ensure_ascii=False, indent=2)
 
 
@@ -349,6 +378,289 @@ async def organize():
         result.append({"name": f, "size_kb": round(st.st_size / 1024, 1), "modified": st.st_mtime})
     result.sort(key=lambda x: x["modified"], reverse=True)
     return {"files": result}
+
+
+# ---- KB management ----
+@app.get("/api/kb/list")
+async def kb_list():
+    kbs = []
+    for f in os.listdir(KB_DIR):
+        if f.endswith(".json") and not f.startswith("_") and "_chat" not in f:
+            name = f[:-5]
+            kbs.append({"name": name, "chunks": len(load_kb(name))})
+    active = _active_kb()
+    return {"kbs": kbs, "active": active}
+
+
+@app.post("/api/kb/create")
+async def kb_create(req: dict):
+    name = req.get("name", "").strip()
+    if not name or not re.match(r"^[\w一-鿿]+$", name):
+        return {"ok": False, "error": "名称只能包含中英文数字下划线"}
+    if os.path.exists(_kb_path(name)):
+        return {"ok": False, "error": "知识库已存在"}
+    save_kb([], name)
+    return {"ok": True, "name": name}
+
+
+@app.post("/api/kb/switch")
+async def kb_switch(req: dict):
+    name = req.get("name", "").strip()
+    if not os.path.exists(_kb_path(name)):
+        return {"ok": False, "error": "知识库不存在"}
+    _set_active(name)
+    return {"ok": True, "active": name, "chunks": len(load_kb(name))}
+
+
+@app.post("/api/kb/delete")
+async def kb_delete(req: dict):
+    name = req.get("name", "").strip()
+    if name == "default":
+        return {"ok": False, "error": "不能删除默认知识库"}
+    if not os.path.exists(_kb_path(name)):
+        return {"ok": False, "error": "知识库不存在"}
+    os.remove(_kb_path(name))
+    # delete chat history too
+    ch = os.path.join(KB_DIR, f"{name}_chat.json")
+    if os.path.exists(ch):
+        os.remove(ch)
+    if _active_kb() == name:
+        _set_active("default")
+    return {"ok": True}
+
+
+# ---- daily digest ----
+@app.on_event("startup")
+def start_scheduler():
+    def job():
+        try:
+            daily_digest.run_daily_digest(client=get_client(), model=get_model())
+        except Exception:
+            pass
+
+    cfg = load_config().get("daily_digest", {})
+    if cfg.get("enabled", False):
+        hour = cfg.get("schedule_hour", 8)
+        scheduler.add_job(job, "cron", hour=hour, minute=0, id="daily_digest")
+    scheduler.start()
+
+
+@app.on_event("shutdown")
+def stop_scheduler():
+    scheduler.shutdown(wait=False)
+
+
+@app.get("/api/digest/config")
+async def digest_config_get():
+    return load_config().get("daily_digest", {})
+
+
+@app.post("/api/digest/config")
+async def digest_config_set(req: dict):
+    cfg = load_config()
+    cfg["daily_digest"] = req
+    with open(CONF, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    # reschedule
+    try:
+        scheduler.remove_job("daily_digest")
+    except:
+        pass
+    if req.get("enabled", False):
+        hour = req.get("schedule_hour", 8)
+        scheduler.add_job(
+            lambda: daily_digest.run_daily_digest(client=get_client(), model=get_model()),
+            "cron", hour=hour, minute=0, id="daily_digest"
+        )
+    return {"ok": True}
+
+
+@app.post("/api/digest/run")
+async def digest_run():
+    result = daily_digest.run_daily_digest(client=get_client(), model=get_model())
+    return result
+
+
+@app.post("/api/digest/preview")
+async def digest_preview():
+    """Fetch sources and generate digest without sending email."""
+    cfg = load_config().get("daily_digest", {})
+    topics = cfg.get("topics", [])
+    sources = cfg.get("sources", {})
+
+    raw_parts = []
+    if sources.get("github_trending"):
+        gh = daily_digest.fetch_github_trending()
+        if gh:
+            raw_parts.append("## GitHub Trending\n" + "\n".join(f"- {n}: {d}" for n, d, _ in gh))
+    if sources.get("baidu_hot"):
+        zh = daily_digest.fetch_baidu_hot()
+        if zh:
+            raw_parts.append("## 百度热搜\n" + "\n".join(f"- {t}" for t, _, _ in zh))
+    for rss_url in sources.get("rss", []):
+        rss = daily_digest.fetch_rss(rss_url)
+        if rss:
+            raw_parts.append(f"## RSS: {rss_url}\n" + "\n".join(f"- {t}" for t, _, _ in rss))
+
+    if not raw_parts:
+        return {"ok": False, "error": "所有数据源均无返回"}
+
+    digest = daily_digest.generate_digest("\n\n".join(raw_parts), topics, get_client(), get_model())
+    return {"ok": True, "digest": digest}
+
+
+# ---- format assistant ----
+@app.get("/api/format/read")
+async def format_read(filename: str):
+    text, err = format_assistant.read_file(filename)
+    if err:
+        return {"ok": False, "error": err}
+    return {"ok": True, "content": text}
+
+
+def _get_format_input(req: dict):
+    """Parse input: filename takes priority, else use text."""
+    fname = req.get("filename", "").strip()
+    if fname:
+        text, err = format_assistant.read_file(fname)
+        if err:
+            return None, None, err
+        return text, fname, None
+    text = req.get("text", "")
+    if not text:
+        return None, None, "文本为空"
+    return text, None, None
+
+
+@app.post("/api/format/clean")
+async def format_clean(req: dict):
+    text, fname, err = _get_format_input(req)
+    if err:
+        return {"ok": False, "error": err}
+    result = format_assistant.clean_text(text)
+    overwrite = not req.get("save_as_new", False)
+    if fname:
+        saved = format_assistant.write_file(fname, result, overwrite)
+        return {"ok": True, "result": result, "saved_as": saved}
+    return {"ok": True, "result": result}
+
+
+@app.post("/api/format/convert")
+async def format_convert(req: dict):
+    text, fname, err = _get_format_input(req)
+    if err:
+        return {"ok": False, "error": err}
+    from_fmt = req.get("from", "")
+    to_fmt = req.get("to", "")
+    result = format_assistant.convert_format(text, from_fmt, to_fmt)
+    overwrite = not req.get("save_as_new", False)
+    if fname:
+        saved = format_assistant.write_file(fname, result, overwrite)
+        return {"ok": True, "result": result, "saved_as": saved}
+    return {"ok": True, "result": result}
+
+
+@app.post("/api/format/structure")
+async def format_structure(req: dict):
+    text, fname, err = _get_format_input(req)
+    if err:
+        return {"ok": False, "error": err}
+    instruction = req.get("instruction", "")
+    if not instruction:
+        return {"ok": False, "error": "格式指令为空"}
+    result = format_assistant.structure_text(text, instruction, get_client(), get_model())
+    overwrite = not req.get("save_as_new", False)
+    if fname:
+        saved = format_assistant.write_file(fname, result, overwrite)
+        return {"ok": True, "result": result, "saved_as": saved}
+    return {"ok": True, "result": result}
+
+
+@app.post("/api/format/extract-format")
+async def format_extract(req: dict):
+    """Analyze a document's formatting and return a description for use as style instruction."""
+    text = req.get("text", "").strip()
+    if not text:
+        return {"ok": False, "error": "文本为空"}
+    prompt = f"""分析以下文档的排版格式，用简短的中文描述：
+
+1. 标题层级（几级标题，用什么标记）
+2. 段落风格（缩进、间距、对齐）
+3. 列表/编号风格
+4. 特殊标记（加粗、斜体、代码块等）
+5. 整体结构（是否有摘要/正文/结论等分段）
+
+只输出格式描述，不要评价内容。直接给出"请按以下格式排版："开头的指令。
+
+文档内容：
+{text[:3000]}"""
+    try:
+        resp = get_client().chat.completions.create(
+            model=get_model(),
+            messages=[{"role": "user", "content": prompt}],
+            stream=False,
+        )
+        desc = resp.choices[0].message.content
+        return {"ok": True, "format_instruction": desc}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+@app.post("/api/format/rename")
+async def format_rename(req: dict):
+    pattern = req.get("pattern", "")
+    replacement = req.get("replacement", "")
+    if not pattern:
+        return {"ok": False, "error": "正则表达式为空"}
+    docs = os.path.join(BASE, "docs")
+    return format_assistant.batch_rename(docs, pattern, replacement)
+
+
+# ---- literature search ----
+@app.post("/api/lit/search")
+async def lit_search_endpoint(req: dict):
+    query = req.get("query", "").strip()
+    if not query:
+        return {"ok": False, "error": "搜索词为空"}
+    sources = req.get("sources", None)  # None = all sources
+    max_per = req.get("max", 5)
+    all_results = lit_search.search_all(query, sources, max_per)
+    formatted = lit_search.format_results(all_results, query)
+
+    # AI summary
+    client = get_client()
+    model = get_model()
+    summary = ""
+    if all_results:
+        try:
+            prompt = f"""你是学术文献分析助手。请基于以下搜索结果，用100字以内概括与"{query}"最相关的3项研究进展，列出关键论文和贡献点。
+
+搜索结果：
+{formatted[:3000]}"""
+            resp = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                stream=False,
+            )
+            summary = resp.choices[0].message.content
+        except:
+            pass
+
+    return {"ok": True, "results": formatted, "summary": summary, "source_count": {k: len(v) for k, v in all_results.items()}}
+
+
+@app.post("/api/lit/cite")
+async def lit_cite(req: dict):
+    title = req.get("title", "")
+    authors = req.get("authors", "")
+    year = req.get("year", "")
+    journal = req.get("journal", "")
+    doi = req.get("doi", "")
+    style = req.get("style", "gbt7714")
+    if not title:
+        return {"ok": False, "error": "标题不能为空"}
+    citation = lit_search.generate_citation(title, authors, year, journal, doi, style)
+    return {"ok": True, "citation": citation, "style": style}
 
 
 app.mount("/", StaticFiles(directory=os.path.join(BASE, "static"), html=True))

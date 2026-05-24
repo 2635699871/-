@@ -1,6 +1,6 @@
 {
-  "name": "RAG 知识库问答",
-  "short_name": "RAG问答",
+  "name": "知源助手",
+  "short_name": "知源",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#282828",

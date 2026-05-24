@@ -10,10 +10,7 @@ if not exist "venv\Scripts\activate.bat" (
 
 call venv\Scripts\activate.bat
 
-echo RAG 问答系统启动中...
-echo 浏览器将自动打开 http://localhost:8000
-echo 关闭此窗口即可停止服务
+echo 启动知源助手...
+echo 关闭窗口即可停止服务
 echo.
-start http://localhost:8000
-python rag_api.py
-pause
+python desktop_app.py

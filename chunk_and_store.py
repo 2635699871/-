@@ -3,7 +3,8 @@ import json
 import os
 import re
 
-DATA_FILE = os.path.join(os.path.dirname(__file__), "knowledge_base.json")
+KB_DIR = os.path.join(os.path.dirname(__file__), "kb")
+DATA_FILE = os.path.join(KB_DIR, "default.json")
 
 
 def get_file_chunks(file_path: str, chunk_size=500, chunk_overlap=50):
@@ -32,6 +33,7 @@ def load_kb() -> list[dict]:
 
 
 def save_kb(records: list[dict]):
+    os.makedirs(KB_DIR, exist_ok=True)
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(records, f, ensure_ascii=False, indent=2)
 

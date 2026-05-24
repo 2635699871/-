@@ -1,0 +1,23 @@
+{
+  "provider": "ollama",
+  "api_key": "ollama",
+  "base_url": "http://localhost:11434/v1",
+  "model": "qwen2.5:1.5b",
+  "daily_digest": {
+    "enabled": false,
+    "schedule_hour": 8,
+    "topics": ["大模型", "Python", "AI安全"],
+    "sources": {
+      "github_trending": true,
+      "zhihu_hot": true,
+      "rss": []
+    },
+    "email": {
+      "smtp_host": "smtp.qq.com",
+      "smtp_port": 465,
+      "sender": "your_email@qq.com",
+      "password": "",
+      "receiver": "your_email@qq.com"
+    }
+  }
+}

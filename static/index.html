@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RAG 问答系统</title>
+<title>知源助手</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#282828">
 <link rel="icon" href="/icon.svg">
@@ -46,6 +46,11 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; height: 100vh; display: f
 <body>
 <div class="sidebar">
   <h2>📚 知识库</h2>
+  <div style="display:flex;gap:0.3rem;">
+    <select id="kbSelect" onchange="switchKB()" style="flex:1;padding:0.3rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);font-size:0.8rem;outline:none;"></select>
+    <button class="btn-sm accent" onclick="newKB()" title="新建">+</button>
+    <button class="btn-sm danger" onclick="delKB()" title="删除">×</button>
+  </div>
   <div class="stat">片段: <span id="chunkCount">-</span></div>
   <div class="upload-area" id="uploadBtn">📁 上传文档 (md/txt/pdf)<input type="file" id="fileInput" accept=".md,.txt,.py,.js,.html,.css,.pdf"></div>
   <div class="url-area">🔗 导入网页<input type="text" id="urlInput" placeholder="粘贴网址..."><button onclick="importUrl()">导入</button></div>
@@ -61,6 +66,70 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; height: 100vh; display: f
   </div>
   <button class="btn-sm accent" onclick="organizeDocs()">📋 文档列表</button>
   <div id="toolResult" style="font-size:0.75rem;color:#888;max-height:120px;overflow-y:auto;"></div>
+  <h2>📰 AI 日报</h2>
+  <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.3rem;">
+    <label style="font-size:0.8rem;">启用</label>
+    <input type="checkbox" id="digestEnabled" onchange="saveDigestConfig()">
+    <span style="font-size:0.8rem;margin-left:0.3rem;">推送时间</span>
+    <select id="digestHour" onchange="saveDigestConfig()" style="font-size:0.75rem;padding:0.2rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);">
+      <option value="7">7:00</option><option value="8" selected>8:00</option><option value="9">9:00</option><option value="10">10:00</option>
+    </select>
+  </div>
+  <div style="margin-bottom:0.3rem;">
+    <input type="text" id="digestTopics" placeholder="关注领域，逗号分隔" style="width:100%;font-size:0.75rem;padding:0.3rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);outline:none;" onchange="saveDigestConfig()">
+  </div>
+  <div style="display:flex;gap:0.8rem;margin-bottom:0.3rem;font-size:0.75rem;">
+    <label><input type="checkbox" id="srcGithub" onchange="saveDigestConfig()"> GitHub</label>
+    <label><input type="checkbox" id="srcBaidu" onchange="saveDigestConfig()"> 百度热搜</label>
+  </div>
+  <div style="margin-bottom:0.3rem;">
+    <input type="text" id="digestRss" placeholder="RSS 地址（多个用逗号分隔）" style="width:100%;font-size:0.75rem;padding:0.3rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);outline:none;" onchange="saveDigestConfig()">
+  </div>
+  <div style="margin-bottom:0.3rem;">
+    <input type="password" id="digestEmailPwd" placeholder="QQ邮箱授权码" style="width:100%;font-size:0.75rem;padding:0.3rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);outline:none;" onchange="saveDigestConfig()">
+  </div>
+  <div class="btn-row">
+    <button class="btn-sm accent" onclick="previewDigest()">🔍 预览</button>
+    <button class="btn-sm accent" onclick="pushDigest()" style="background:#d79921;color:#282828;">📩 立即推送</button>
+  </div>
+  <h2>🤖 小助手</h2>
+  <div class="upload-area" id="formatBtn" style="font-size:0.8rem;">📝 格式助手<small style="display:block;color:var(--muted);">选择 docs/ 中文件或粘贴文本</small></div>
+  <div style="margin-bottom:0.3rem;">
+    <input type="text" id="litSearchInput" placeholder="输入论文关键词搜索..." style="width:100%;font-size:0.75rem;padding:0.3rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);outline:none;" onkeydown="if(event.key==='Enter')searchLit()">
+  </div>
+  <div class="btn-row">
+    <button class="btn-sm accent" onclick="searchLit()">📚 文献检索</button>
+    <button class="btn-sm accent" onclick="showCiteDialog()">📎 生成引用</button>
+  </div>
+  <div id="formatPanel" style="display:none;margin-top:0.5rem;">
+    <div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.3rem;">选文件或粘贴文本，仅本地处理，不入库</div>
+    <input type="file" id="formatFileInput" style="display:none;" onchange="onLocalFile()">
+    <input type="file" id="formatTplInput" style="display:none;" onchange="onTplFile()">
+    <button class="btn-sm accent" onclick="document.getElementById('formatFileInput').click()" style="width:100%;margin-bottom:0.2rem;">📁 选择待处理文件</button>
+    <span id="formatFileName" style="font-size:0.7rem;color:var(--accent);"></span>
+    <button class="btn-sm" onclick="document.getElementById('formatTplInput').click()" style="width:100%;margin-bottom:0.3rem;background:var(--card-bg);border:1px solid var(--border);color:var(--text);">📋 读取格式模板（自动解析排版要求）</button>
+    <textarea id="formatText" rows="5" placeholder="或直接粘贴文本..." style="width:100%;font-size:0.75rem;padding:0.3rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);resize:vertical;outline:none;"></textarea>
+    <div style="display:flex;gap:0.3rem;margin-top:0.3rem;flex-wrap:wrap;">
+      <select id="formatAction" style="flex:1;font-size:0.75rem;padding:0.2rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);">
+        <option value="clean">文本清洗</option>
+        <option value="convert">格式转换</option>
+        <option value="structure">AI 智能排版</option>
+      </select>
+    </div>
+    <div id="convertOpts" style="display:none;margin-top:0.3rem;gap:0.3rem;font-size:0.75rem;">
+      <select id="fromFmt" style="flex:1;padding:0.2rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);">
+        <option value="md">Markdown</option><option value="html">HTML</option><option value="json">JSON</option><option value="csv">CSV</option><option value="txt">纯文本</option>
+      </select>
+      <span style="color:var(--muted);">→</span>
+      <select id="toFmt" style="flex:1;padding:0.2rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);">
+        <option value="html">HTML</option><option value="md">Markdown</option><option value="csv">CSV</option><option value="json">JSON</option><option value="txt">纯文本</option>
+      </select>
+    </div>
+    <div id="structureOpts" style="display:none;margin-top:0.3rem;">
+      <input type="text" id="structureInstr" placeholder="描述目标格式，如：转成简历格式" style="width:100%;font-size:0.75rem;padding:0.3rem;border-radius:0.3rem;border:1px solid var(--border);background:var(--input-bg);color:var(--text);outline:none;">
+    </div>
+    <button class="btn-sm accent" onclick="runFormat()" style="width:100%;margin-top:0.3rem;">执行</button>
+  </div>
   <h2>🎨 主题</h2>
   <div class="theme-dots">
     <div class="theme-dot active" data-theme="warm" style="background:#d79921" onclick="setTheme('warm')" title="柔暖·Gruvbox"></div>
@@ -68,6 +137,16 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; height: 100vh; display: f
     <div class="theme-dot" data-theme="green" style="background:#a7c080" onclick="setTheme('green')" title="墨绿·Everforest"></div>
     <div class="theme-dot" data-theme="dawn" style="background:#fdf6e3" onclick="setTheme('dawn')" title="素白·Solarized"></div>
     <div class="theme-dot" data-theme="night" style="background:#7aa2f7" onclick="setTheme('night')" title="深夜·Tokyo Night"></div>
+    <div class="theme-dot" data-theme="custom" style="background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)" onclick="toggleCustomTheme()" title="自定义"></div>
+  </div>
+  <div id="customThemePanel" style="display:none;font-size:0.75rem;">
+    <div style="display:flex;align-items:center;gap:0.3rem;margin:0.2rem 0;"><span style="width:44px">背景</span><input type="color" id="c_bg" onchange="updateCustom()"></div>
+    <div style="display:flex;align-items:center;gap:0.3rem;margin:0.2rem 0;"><span style="width:44px">文字</span><input type="color" id="c_text" onchange="updateCustom()"></div>
+    <div style="display:flex;align-items:center;gap:0.3rem;margin:0.2rem 0;"><span style="width:44px">强调</span><input type="color" id="c_accent" onchange="updateCustom()"></div>
+    <div style="display:flex;align-items:center;gap:0.3rem;margin:0.2rem 0;"><span style="width:44px">卡片</span><input type="color" id="c_card" onchange="updateCustom()"></div>
+    <div style="display:flex;align-items:center;gap:0.3rem;margin:0.2rem 0;"><span style="width:44px">按钮</span><input type="color" id="c_send" onchange="updateCustom()"></div>
+    <div style="display:flex;align-items:center;gap:0.3rem;margin:0.2rem 0;"><span style="width:44px">图标</span><input type="file" id="customIconInput" accept="image/*" onchange="previewIcon()" style="font-size:0.7rem;width:120px;"></div>
+    <button class="btn-sm accent" onclick="saveCustom()" style="width:100%;margin-top:0.3rem;">保存自定义</button>
   </div>
   <div style="font-size:0.7rem;color:var(--muted);margin-top:auto;">语音输入需 Chrome/Edge</div>
 </div>
@@ -152,7 +231,7 @@ document.getElementById('fileInput').onchange = async () => {
   const form = new FormData(); form.append('file', f);
   const r = await fetch('/api/upload', {method:'POST', body:form}); const d = await r.json();
   addMsg('assistant', `✅ ${f.filename} 已入库 (${d.chunks} 个片段)`);
-  refreshStats();
+  refreshKBList();
 };
 
 // ---- import url ----
@@ -161,7 +240,7 @@ async function importUrl() {
   addMsg('assistant', `⏳ 正在导入 ${url} ...`);
   const r = await fetch('/api/import-url', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url})});
   const d = await r.json();
-  if (d.ok) { addMsg('assistant', `✅ 网页已入库: ${d.source} (${d.chunks} 个片段)`); refreshStats(); }
+  if (d.ok) { addMsg('assistant', `✅ 网页已入库: ${d.source} (${d.chunks} 个片段)`); refreshKBList(); }
   else { addMsg('assistant', `❌ 导入失败: ${d.error}`); }
   document.getElementById('urlInput').value = '';
 }
@@ -174,7 +253,7 @@ document.getElementById('convertInput').onchange = async () => {
   const r = await fetch('/api/tools/convert', {method:'POST', body:form}); const d = await r.json();
   if (d.ok) showToolResult(`✅ 已转换: ${d.output} (${d.chunks} 片段)`);
   else showToolResult(`❌ ${d.error}`);
-  refreshStats();
+  refreshKBList();
 };
 async function mergeDocs() {
   const files = document.getElementById('mergeInput').value.split(',').map(s=>s.trim()).filter(Boolean);
@@ -183,7 +262,7 @@ async function mergeDocs() {
   const d = await r.json();
   if (d.ok) showToolResult(`✅ 已合并: ${d.output} (${d.chunks} 片段)`);
   else showToolResult(`❌ ${d.error}`);
-  refreshStats();
+  refreshKBList();
 }
 async function organizeDocs() {
   const r = await fetch('/api/tools/organize'); const d = await r.json();
@@ -191,6 +270,35 @@ async function organizeDocs() {
   showToolResult(d.files.map(f=>`${f.name} (${f.size_kb}KB)`).join('\n'));
 }
 function showToolResult(text) { document.getElementById('toolResult').textContent = text; }
+
+// ---- KB management ----
+async function refreshKBList() {
+  const r = await fetch('/api/kb/list'); const d = await r.json();
+  const sel = document.getElementById('kbSelect');
+  sel.innerHTML = d.kbs.map(k => `<option value="${k.name}" ${k.name===d.active?'selected':''}>${k.name} (${k.chunks})</option>`).join('');
+  document.getElementById('chunkCount').textContent = d.kbs.find(k=>k.name===d.active)?.chunks || 0;
+}
+async function switchKB() {
+  const name = document.getElementById('kbSelect').value;
+  await fetch('/api/kb/switch', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
+  await loadHistory();
+  refreshKBList();
+}
+async function newKB() {
+  const name = prompt('新知识库名称（中英文数字下划线）:');
+  if (!name) return;
+  const r = await fetch('/api/kb/create', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
+  const d = await r.json();
+  if (d.ok) { refreshKBList(); document.getElementById('kbSelect').value = d.name; await switchKB(); }
+  else alert(d.error);
+}
+async function delKB() {
+  const name = document.getElementById('kbSelect').value;
+  if (name === 'default') { alert('不能删除默认知识库'); return; }
+  if (!confirm(`确定删除知识库 "${name}" 及其所有数据？`)) return;
+  await fetch('/api/kb/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
+  refreshKBList();
+}
 
 // ---- themes ----
 const themes = {
@@ -201,17 +309,203 @@ const themes = {
   night:  {bg:'#1a1b26',side:'#16161e',border:'#2f3340',text:'#c0caf5',muted:'#565f89',accent:'#7aa2f7',card:'#24283b',input:'#1a1b26',msgUser:'#7aa2f7',msgUserText:'#1a1b26',msgAssist:'#292e42',msgAssistText:'#c0caf5',send:'#9ece6a',sendText:'#1a1b26',danger:'#f7768e',dangerText:'#1a1b26',btnAccent:'#3b4261',btnAccentText:'#c0caf5'},
 };
 function applyTheme(name) {
-  const t = themes[name];
-  if (!t) return;
-  for (const [k, v] of Object.entries(t)) document.documentElement.style.setProperty('--'+k, v);
+  if (name === 'custom') {
+    const c = JSON.parse(localStorage.getItem('customTheme')||'{}');
+    if (c.bg) {
+      const t = warmTheme(c);
+      for (const [k, v] of Object.entries(t)) document.documentElement.style.setProperty('--'+k, v);
+    }
+  } else {
+    const t = themes[name];
+    if (!t) return;
+    for (const [k, v] of Object.entries(t)) document.documentElement.style.setProperty('--'+k, v);
+  }
   document.querySelectorAll('.theme-dot').forEach(d => d.classList.toggle('active', d.getAttribute('data-theme') === name));
   localStorage.setItem('theme', name);
 }
+function warmTheme(c) { return {bg:c.bg,side:c.bg,text:c.text,muted:c.text,accent:c.accent,card:c.card,input:c.bg,border:c.accent,msgUser:c.accent,msgUserText:'#fff',msgAssist:c.card,msgAssistText:c.text,send:c.send,sendText:'#fff',danger:'#d44',dangerText:'#fff',btnAccent:c.card,btnAccentText:c.text}; }
 function setTheme(name) { applyTheme(name); }
+function toggleCustomTheme() {
+  const p = document.getElementById('customThemePanel');
+  if (p.style.display === 'none') { p.style.display = 'block'; loadCustomColors(); }
+  else p.style.display = 'none';
+}
+function loadCustomColors() {
+  const c = JSON.parse(localStorage.getItem('customTheme')||'{}');
+  for (const k of ['bg','text','accent','card','send']) {
+    const el = document.getElementById('c_'+k); if (el && c[k]) el.value = c[k];
+  }
+}
+function updateCustom() {
+  const map = {bg:'bg',text:'text',accent:'accent',card:'card-bg',send:'send-btn'};
+  for (const [id,css] of Object.entries(map)) {
+    document.documentElement.style.setProperty('--'+css, document.getElementById('c_'+id).value);
+  }
+}
+function previewIcon() {
+  const f = document.getElementById('customIconInput').files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = e => {
+    localStorage.setItem('customIcon', e.target.result);
+    const link = document.querySelector('link[rel=icon]'); if (link) link.href = e.target.result;
+  };
+  r.readAsDataURL(f);
+}
+function saveCustom() {
+  const c = {};
+  for (const k of ['bg','text','accent','card','send']) c[k] = document.getElementById('c_'+k).value;
+  localStorage.setItem('customTheme', JSON.stringify(c));
+  applyTheme('custom');
+  document.querySelectorAll('.theme-dot').forEach(d => d.classList.remove('active'));
+  document.querySelector('[data-theme="custom"]').classList.add('active');
+  document.getElementById('customThemePanel').style.display = 'none';
+}
 applyTheme(localStorage.getItem('theme') || 'warm');
+loadCustomColors(); // preload picker values
+// custom icon
+const savedIcon = localStorage.getItem('customIcon');
+if (savedIcon) { const link = document.querySelector('link[rel=icon]'); if (link) link.href = savedIcon; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 
-refreshStats(); loadHistory();
+// ---- daily digest ----
+async function loadDigestConfig() {
+  const r = await fetch('/api/digest/config'); const d = await r.json();
+  document.getElementById('digestEnabled').checked = d.enabled || false;
+  document.getElementById('digestHour').value = d.schedule_hour || 8;
+  document.getElementById('digestTopics').value = (d.topics || []).join(',');
+  document.getElementById('srcGithub').checked = (d.sources || {}).github_trending !== false;
+  document.getElementById('srcBaidu').checked = (d.sources || {}).baidu_hot !== false;
+  document.getElementById('digestRss').value = ((d.sources || {}).rss || []).join(',');
+  document.getElementById('digestEmailPwd').value = (d.email || {}).password || '';
+}
+async function saveDigestConfig() {
+  const cfg = {
+    enabled: document.getElementById('digestEnabled').checked,
+    schedule_hour: parseInt(document.getElementById('digestHour').value),
+    topics: document.getElementById('digestTopics').value.split(',').map(s=>s.trim()).filter(Boolean),
+    sources: {
+      github_trending: document.getElementById('srcGithub').checked,
+      baidu_hot: document.getElementById('srcBaidu').checked,
+      rss: document.getElementById('digestRss').value.split(',').map(s=>s.trim()).filter(Boolean)
+    },
+    email: {
+      smtp_host: 'smtp.qq.com',
+      smtp_port: 465,
+      sender: '2635699871@qq.com',
+      password: document.getElementById('digestEmailPwd').value,
+      receiver: '2635699871@qq.com'
+    }
+  };
+  await fetch('/api/digest/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(cfg)});
+}
+async function previewDigest() {
+  addMsg('assistant', '⏳ 正在抓取数据并生成摘要...');
+  const r = await fetch('/api/digest/preview', {method:'POST'});
+  const d = await r.json();
+  if (d.ok) addMsg('assistant', d.digest);
+  else addMsg('assistant', `❌ 预览失败: ${d.error}`);
+}
+async function pushDigest() {
+  addMsg('assistant', '📩 正在生成日报并发送邮件...');
+  const r = await fetch('/api/digest/run', {method:'POST'});
+  const d = await r.json();
+  if (d.ok) addMsg('assistant', '✅ 日报已推送至邮箱！\n' + (d.digest || ''));
+  else addMsg('assistant', `❌ 推送失败: ${d.error}`);
+}
+
+// ---- format assistant ----
+let formatFileName = '';
+document.getElementById('formatBtn').onclick = () => {
+  const p = document.getElementById('formatPanel');
+  p.style.display = p.style.display === 'none' ? 'block' : 'none';
+};
+function onLocalFile() {
+  const f = document.getElementById('formatFileInput').files[0];
+  if (!f) return;
+  formatFileName = f.name;
+  document.getElementById('formatFileName').textContent = '已选: ' + f.name;
+  const reader = new FileReader();
+  reader.onload = e => { document.getElementById('formatText').value = e.target.result; };
+  reader.readAsText(f);
+}
+async function onTplFile() {
+  const f = document.getElementById('formatTplInput').files[0];
+  if (!f) return;
+  addMsg('assistant', '⏳ 正在解析格式模板...');
+  const reader = new FileReader();
+  reader.onload = async e => {
+    const r = await fetch('/api/format/extract-format', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text: e.target.result})});
+    const d = await r.json();
+    if (d.ok) {
+      document.getElementById('structureInstr').value = d.format_instruction;
+      document.getElementById('formatAction').value = 'structure';
+      document.getElementById('convertOpts').style.display = 'none';
+      document.getElementById('structureOpts').style.display = 'block';
+      addMsg('assistant', '✅ 格式规则已提取，已切换到 AI 智能排版。如需调整请修改指令后点执行。\n' + d.format_instruction);
+    } else {
+      addMsg('assistant', '❌ 格式解析失败: ' + (d.error || '未知错误'));
+    }
+  };
+  reader.readAsText(f);
+}
+document.getElementById('formatAction').onchange = function() {
+  document.getElementById('convertOpts').style.display = this.value === 'convert' ? 'flex' : 'none';
+  document.getElementById('structureOpts').style.display = this.value === 'structure' ? 'block' : 'none';
+};
+async function runFormat() {
+  const action = document.getElementById('formatAction').value;
+  const text = document.getElementById('formatText').value.trim();
+  if (!text) { addMsg('assistant', '⚠ 请选择文件或粘贴文本'); return; }
+  let body = {text};
+  let url;
+  if (action === 'clean') {
+    url = '/api/format/clean';
+  } else if (action === 'convert') {
+    url = '/api/format/convert'; body.from = document.getElementById('fromFmt').value; body.to = document.getElementById('toFmt').value;
+  } else {
+    const instr = document.getElementById('structureInstr').value.trim();
+    if (!instr) { addMsg('assistant', '⚠ 请描述目标格式'); return; }
+    url = '/api/format/structure'; body.instruction = instr;
+  }
+  addMsg('assistant', '⏳ 处理中...');
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const d = await r.json();
+  if (d.ok) {
+    const blob = new Blob([d.result], {type:'text/plain;charset=utf-8'});
+    const dlName = formatFileName ? formatFileName.replace(/(\.[^.]+)$/, '_processed$1') : 'result.txt';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = dlName; a.click();
+    addMsg('assistant', d.result);
+    addMsg('assistant', `⬇ 文件已自动下载: ${dlName}`);
+  } else {
+    addMsg('assistant', `❌ ${d.error}`);
+  }
+}
+// ---- literature search ----
+async function searchLit() {
+  const q = document.getElementById('litSearchInput').value.trim();
+  if (!q) return;
+  addMsg('assistant', `⏳ 正在搜索: "${q}" ...`);
+  const r = await fetch('/api/lit/search', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query: q})});
+  const d = await r.json();
+  if (!d.ok) { addMsg('assistant', `❌ ${d.error}`); return; }
+  let msg = d.results;
+  if (d.summary) msg += '\n\n---\n**📊 AI 综合摘要:**\n' + d.summary;
+  addMsg('assistant', msg);
+}
+function showCiteDialog() {
+  const title = prompt('论文标题:');
+  if (!title) return;
+  const authors = prompt('作者 (逗号分隔):') || '';
+  const year = prompt('发表年份:') || '';
+  const journal = prompt('期刊/会议:') || '';
+  const doi = prompt('DOI:') || '';
+  const style = prompt('引用格式 (gbt7714 / apa / mla):', 'gbt7714') || 'gbt7714';
+  fetch('/api/lit/cite', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title, authors, year, journal, doi, style})})
+    .then(r => r.json()).then(d => { if (d.ok) addMsg('assistant', `📎 引用 (${d.style}):\n${d.citation}`); else addMsg('assistant', `❌ ${d.error}`); });
+}
+
+refreshKBList(); loadHistory(); loadDigestConfig();
 </script>
 </body>
 </html>
